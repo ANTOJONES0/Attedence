@@ -3,22 +3,40 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { signToken, verifyToken } from './auth.js';
-import { config, updateMysqlConfig } from './config.js';
-import { checkConnection, closePool, initDatabase } from './db.js';
+import { config } from './config.js';
+import { checkConnection, initDatabase } from './db.js';
 import { createRepository } from './repository.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, '..');
 const distDir = path.join(rootDir, 'dist');
 
-export function createApp({ repo = createRepository() } = {}) {
+export function createApp({ repo = createRepository(), dbInitFn = null } = {}) {
   const app = express();
   app.use(express.json());
+
+  let dbInitialized = false;
+  let dbInitPromise = null;
+
+  async function ensureDbReady() {
+    if (!dbInitFn || dbInitialized) return;
+    if (!dbInitPromise) {
+      dbInitPromise = dbInitFn()
+        .then(() => {
+          dbInitialized = true;
+        })
+        .finally(() => {
+          dbInitPromise = null;
+        });
+    }
+    await dbInitPromise;
+  }
 
   const asyncHandler = (fn) => (req, res, next) =>
     Promise.resolve(fn(req, res, next)).catch(next);
 
   const requireAuth = asyncHandler(async (req, res, next) => {
+    await ensureDbReady();
     const header = req.headers.authorization || '';
     const token = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
     const payload = verifyToken(token);
@@ -48,15 +66,12 @@ export function createApp({ repo = createRepository() } = {}) {
     '/api/health',
     asyncHandler(async (_req, res) => {
       try {
+        await ensureDbReady();
         const status = await checkConnection();
         res.json({
           status: 'ok',
           mysql: {
             connected: true,
-            host: config.mysql.host,
-            port: config.mysql.port,
-            user: config.mysql.user,
-            database: config.mysql.database,
             databaseExists: status.databaseExists,
           },
           currencySymbol: config.currencySymbol,
@@ -66,10 +81,6 @@ export function createApp({ repo = createRepository() } = {}) {
           status: 'error',
           mysql: {
             connected: false,
-            host: config.mysql.host,
-            port: config.mysql.port,
-            user: config.mysql.user,
-            database: config.mysql.database,
             error: err.message,
           },
           currencySymbol: config.currencySymbol,
@@ -78,42 +89,11 @@ export function createApp({ repo = createRepository() } = {}) {
     })
   );
 
-  app.post(
-    '/api/db/configure',
-    asyncHandler(async (req, res) => {
-      const { host, port, user, password, database, currencySymbol, seedSample } = req.body || {};
-      updateMysqlConfig({ host, port, user, password, database, currencySymbol });
-      await closePool();
-      await initDatabase({ seedSample: Boolean(seedSample) });
-      const status = await checkConnection();
-      res.json({
-        ok: true,
-        mysql: {
-          connected: true,
-          host: config.mysql.host,
-          port: config.mysql.port,
-          user: config.mysql.user,
-          database: config.mysql.database,
-          databaseExists: status.databaseExists,
-        },
-        currencySymbol: config.currencySymbol,
-      });
-    })
-  );
-
-  app.post(
-    '/api/db/init',
-    asyncHandler(async (req, res) => {
-      const seedSample = Boolean(req.body?.seedSample);
-      await initDatabase({ seedSample });
-      res.json({ ok: true, seeded: seedSample });
-    })
-  );
-
   // Auth routes
   app.post(
     '/api/auth/login',
     asyncHandler(async (req, res) => {
+      await ensureDbReady();
       const { username, password } = req.body || {};
       const teacher = await repo.authenticateTeacher(username, password);
       const token = signToken({ sub: teacher.id, role: teacher.role });
@@ -305,22 +285,28 @@ export function createApp({ repo = createRepository() } = {}) {
   return app;
 }
 
+async function initWithRetry(attempts = 8, delayMs = 2000) {
+  for (let i = 1; i <= attempts; i += 1) {
+    try {
+      await initDatabase();
+      console.log(`Connected to MySQL (${config.mysql.host}:${config.mysql.port}/${config.mysql.database}).`);
+      return;
+    } catch (err) {
+      if (i === attempts) {
+        console.error(`MySQL connection failed after ${attempts} attempts: ${err.message}`);
+        return;
+      }
+      await new Promise((r) => setTimeout(r, delayMs));
+    }
+  }
+}
+
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 
 if (isMain) {
-  const app = createApp();
-  initDatabase()
-    .then(() => {
-      console.log(`Connected to MySQL (${config.mysql.host}:${config.mysql.port}/${config.mysql.database}).`);
-    })
-    .catch((err) => {
-      console.warn(
-        `MySQL not ready on startup (${err.message}). Server will still start so setup instructions can be shown in the UI.`
-      );
-    })
-    .finally(() => {
-      app.listen(config.port, '0.0.0.0', () => {
-        console.log(`Church Sunday Class Tracker running at http://localhost:${config.port}`);
-      });
-    });
+  const app = createApp({ dbInitFn: () => initDatabase() });
+  app.listen(config.port, '0.0.0.0', () => {
+    console.log(`Church Sunday Class Tracker running at http://localhost:${config.port}`);
+  });
+  initWithRetry();
 }

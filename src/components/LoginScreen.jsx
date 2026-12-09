@@ -1,21 +1,15 @@
 import React, { useState } from 'react';
-import { BookHeart, Database, Eye, EyeOff, Lock, LogIn, User } from 'lucide-react';
+import { BookHeart, Eye, EyeOff, Lock, LogIn, User } from 'lucide-react';
 
-export default function LoginScreen({ health, onLogin, onOpenMysqlSetup }) {
+export default function LoginScreen({ onLogin }) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
-  const mysqlConnected = Boolean(health?.mysql?.connected);
-
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!mysqlConnected) {
-      onOpenMysqlSetup();
-      return;
-    }
     setLoading(true);
     setError('');
     try {
@@ -47,22 +41,6 @@ export default function LoginScreen({ health, onLogin, onOpenMysqlSetup }) {
             <p className="brand-sub">Church Class Teacher Portal</p>
           </div>
         </div>
-
-        {health && !mysqlConnected && (
-          <div className="banner warn" style={{ marginBottom: '1rem' }}>
-            <div>
-              <strong>Connect MySQL Workbench First</strong>
-              <div style={{ fontSize: '0.82rem', marginTop: '0.2rem' }}>
-                Configure your MySQL password so teacher accounts and student records load from{' '}
-                <code>{health?.mysql?.database || 'attendance'}</code>.
-              </div>
-            </div>
-            <button type="button" className="btn btn-sm btn-gold" onClick={onOpenMysqlSetup}>
-              <Database size={14} />
-              Setup MySQL
-            </button>
-          </div>
-        )}
 
         <form onSubmit={handleSubmit} className="stack-md">
           <div className="field">
@@ -116,7 +94,7 @@ export default function LoginScreen({ health, onLogin, onOpenMysqlSetup }) {
         </form>
 
         <div className="login-helper">
-          <div className="login-helper-title">Starter Accounts (created on DB init):</div>
+          <div className="login-helper-title">Starter Accounts:</div>
           <div className="login-chips">
             <button
               type="button"
@@ -140,17 +118,6 @@ export default function LoginScreen({ health, onLogin, onOpenMysqlSetup }) {
               Admin (admin)
             </button>
           </div>
-        </div>
-
-        <div className="login-footer-row">
-          <button
-            type="button"
-            className={`status-pill ${mysqlConnected ? 'ok' : 'error'}`}
-            onClick={onOpenMysqlSetup}
-          >
-            <span className="status-dot" />
-            {mysqlConnected ? `MySQL: ${health?.mysql?.database}` : 'Setup MySQL Connection'}
-          </button>
         </div>
       </div>
     </div>

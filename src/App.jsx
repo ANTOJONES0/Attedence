@@ -7,12 +7,11 @@ import SundayRollTab from './components/SundayRollTab';
 import StudentsTab from './components/StudentsTab';
 import ReportsTab from './components/ReportsTab';
 import TeachersTab from './components/TeachersTab';
-import { ClassModal, MysqlSetupModal, StudentModal } from './components/Modals';
+import { ClassModal, StudentModal } from './components/Modals';
 
 export default function App() {
   const [activeTab, setActiveTab] = useState('roll');
-  const [health, setHealth] = useState(null);
-  const [mysqlModalOpen, setMysqlModalOpen] = useState(false);
+  const [currencySymbol, setCurrencySymbol] = useState('₹');
 
   const [currentTeacher, setCurrentTeacher] = useState(null);
   const [authChecked, setAuthChecked] = useState(false);
@@ -41,14 +40,6 @@ export default function App() {
   const [classModalOpen, setClassModalOpen] = useState(false);
   const [bannerError, setBannerError] = useState('');
 
-  const currencySymbol = health?.currencySymbol || '₹';
-
-  const loadHealth = useCallback(async () => {
-    const h = await api.getHealth();
-    setHealth(h);
-    return h;
-  }, []);
-
   const loadClasses = useCallback(async () => {
     const cls = await api.listClasses();
     setClasses(cls);
@@ -73,8 +64,13 @@ export default function App() {
 
   useEffect(() => {
     (async () => {
-      const h = await loadHealth();
-      if (!h.mysql?.connected || !getAuthToken()) {
+      try {
+        const h = await api.getHealth();
+        if (h.currencySymbol) setCurrencySymbol(h.currencySymbol);
+      } catch {
+        // Use default currency symbol
+      }
+      if (!getAuthToken()) {
         setAuthChecked(true);
         return;
       }
@@ -90,7 +86,7 @@ export default function App() {
         setAuthChecked(true);
       }
     })();
-  }, [loadHealth, loadClasses, loadTeachersList]);
+  }, [loadClasses, loadTeachersList]);
 
   const handleLogin = async (username, password) => {
     const { teacher } = await api.login(username, password);
@@ -114,7 +110,7 @@ export default function App() {
   };
 
   const loadSundaySheet = useCallback(async () => {
-    if (!selectedClassId || !currentTeacher || !health?.mysql?.connected) return;
+    if (!selectedClassId || !currentTeacher) return;
     setSheetLoading(true);
     try {
       const data = await api.getSundaySheet(selectedClassId, sundayDate);
@@ -125,10 +121,10 @@ export default function App() {
     } finally {
       setSheetLoading(false);
     }
-  }, [selectedClassId, sundayDate, currentTeacher, health?.mysql?.connected]);
+  }, [selectedClassId, sundayDate, currentTeacher]);
 
   const loadStudents = useCallback(async () => {
-    if (!selectedClassId || !currentTeacher || !health?.mysql?.connected) return;
+    if (!selectedClassId || !currentTeacher) return;
     setStudentsLoading(true);
     try {
       const list = await api.listStudents(selectedClassId, includeInactive);
@@ -138,10 +134,10 @@ export default function App() {
     } finally {
       setStudentsLoading(false);
     }
-  }, [selectedClassId, includeInactive, currentTeacher, health?.mysql?.connected]);
+  }, [selectedClassId, includeInactive, currentTeacher]);
 
   const loadReports = useCallback(async () => {
-    if (!selectedClassId || !currentTeacher || !health?.mysql?.connected) return;
+    if (!selectedClassId || !currentTeacher) return;
     setReportsLoading(true);
     try {
       const [hist, rep] = await Promise.all([
@@ -155,7 +151,7 @@ export default function App() {
     } finally {
       setReportsLoading(false);
     }
-  }, [selectedClassId, dateRange, currentTeacher, health?.mysql?.connected]);
+  }, [selectedClassId, dateRange, currentTeacher]);
 
   useEffect(() => {
     if (!currentTeacher) return;
@@ -222,7 +218,6 @@ export default function App() {
     await loadTeachersList(currentTeacher);
   };
 
-  const mysqlConnected = Boolean(health?.mysql?.connected);
   const isAdmin = currentTeacher?.role === 'admin';
 
   if (!authChecked) {
@@ -236,11 +231,7 @@ export default function App() {
   return (
     <>
       {!currentTeacher ? (
-        <LoginScreen
-          health={health}
-          onLogin={handleLogin}
-          onOpenMysqlSetup={() => setMysqlModalOpen(true)}
-        />
+        <LoginScreen onLogin={handleLogin} />
       ) : (
         <div className="app-shell">
           <header className="topbar">
@@ -357,7 +348,7 @@ export default function App() {
               </div>
             )}
 
-            {mysqlConnected && !selectedClassId && activeTab !== 'teachers' && (
+            {!selectedClassId && activeTab !== 'teachers' && (
               <div className="card empty-state">
                 <Users size={34} />
                 <h3>No class assigned to {currentTeacher.full_name} yet</h3>
@@ -373,7 +364,7 @@ export default function App() {
               </div>
             )}
 
-            {mysqlConnected && selectedClassId && activeTab === 'roll' && (
+            {selectedClassId && activeTab === 'roll' && (
               <SundayRollTab
                 classId={selectedClassId}
                 sundayDate={sundayDate}
@@ -387,7 +378,7 @@ export default function App() {
               />
             )}
 
-            {mysqlConnected && selectedClassId && activeTab === 'students' && (
+            {selectedClassId && activeTab === 'students' && (
               <StudentsTab
                 students={students}
                 loading={studentsLoading}
@@ -400,7 +391,7 @@ export default function App() {
               />
             )}
 
-            {mysqlConnected && selectedClassId && activeTab === 'reports' && (
+            {selectedClassId && activeTab === 'reports' && (
               <ReportsTab
                 history={history}
                 report={report}
@@ -415,7 +406,7 @@ export default function App() {
               />
             )}
 
-            {mysqlConnected && isAdmin && activeTab === 'teachers' && (
+            {isAdmin && activeTab === 'teachers' && (
               <TeachersTab
                 teachers={teachers}
                 loading={teachersLoading}
@@ -445,15 +436,6 @@ export default function App() {
           />
         </div>
       )}
-
-      <MysqlSetupModal
-        open={mysqlModalOpen}
-        onClose={() => setMysqlModalOpen(false)}
-        health={health}
-        onInitDb={(seedSample) => api.initDb(seedSample)}
-        onConfigureDb={(payload) => api.configureDb(payload)}
-        onRefreshHealth={loadHealth}
-      />
     </>
   );
 }
