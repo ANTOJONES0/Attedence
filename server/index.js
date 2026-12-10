@@ -81,6 +81,10 @@ export function createApp({ repo = createRepository(), dbInitFn = null } = {}) {
           status: 'error',
           mysql: {
             connected: false,
+            host: config.mysql.host,
+            port: config.mysql.port,
+            database: config.mysql.database,
+            hasMysqlUrl: Boolean(process.env.MYSQL_URL || process.env.MYSQL_PUBLIC_URL || process.env.DATABASE_URL),
             error: err.message,
           },
           currencySymbol: config.currencySymbol,
