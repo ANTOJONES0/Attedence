@@ -41,13 +41,32 @@ function resolveMysqlConfig() {
     }
   }
 
-  const rawHost = (process.env.MYSQLHOST || process.env.MYSQL_HOST || '127.0.0.1').trim();
+  const rawHost = (
+    process.env.MYSQLHOST ||
+    process.env.MYSQL_HOST ||
+    process.env.DB_HOST ||
+    '127.0.0.1'
+  ).trim();
   return {
     host: rawHost,
-    port: Number(process.env.MYSQLPORT || process.env.MYSQL_PORT || 3306),
-    user: (process.env.MYSQLUSER || process.env.MYSQL_USER || 'root').trim(),
-    password: process.env.MYSQLPASSWORD ?? process.env.MYSQL_PASSWORD ?? '',
-    database: (process.env.MYSQLDATABASE || process.env.MYSQL_DATABASE || 'attendance').trim(),
+    port: Number(process.env.MYSQLPORT || process.env.MYSQL_PORT || process.env.DB_PORT || 3306),
+    user: (
+      process.env.MYSQLUSER ||
+      process.env.MYSQL_USER ||
+      process.env.DB_USER ||
+      'root'
+    ).trim(),
+    password:
+      process.env.MYSQLPASSWORD ??
+      process.env.MYSQL_PASSWORD ??
+      process.env.DB_PASSWORD ??
+      '',
+    database: (
+      process.env.MYSQLDATABASE ||
+      process.env.MYSQL_DATABASE ||
+      process.env.DB_NAME ||
+      'attendance'
+    ).trim(),
     ssl: process.env.MYSQL_SSL === 'true',
   };
 }
